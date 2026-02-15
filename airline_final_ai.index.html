@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Airline Empire FINAL AI</title>
+<style>
+body{background:#0b132b;color:white;font-family:Arial;text-align:center}
+.card{background:#1c2541;margin:10px;padding:15px;border-radius:12px}
+select,button{padding:6px;margin:5px;border-radius:6px;border:none}
+button{background:#3a86ff;color:white}
+button:hover{background:#5fa8ff}
+canvas{background:#0a1f44;border-radius:10px;margin-top:10px}
+#news{height:100px;overflow-y:auto;border:1px solid #3a86ff;padding:5px;margin-top:5px;}
+</style>
+</head>
+<body>
+
+<h1>✈ Airline Empire FINAL AI EDITION</h1>
+
+<div class="card">
+💰 資金: $<span id="money">800000000</span> |
+🏦 借金: $<span id="debt">0</span> |
+📈 株価: <span id="stock">100</span> |
+🏆 ランク: <span id="rank">C</span>
+</div>
+
+<div class="card">
+<h3>🏢 機材購入</h3>
+<select id="buyPlane"></select>
+<button onclick="buyAircraft()">購入</button>
+<p id="fleetInfo"></p>
+</div>
+
+<div class="card">
+<h3>✈ 路線開設</h3>
+出発:<select id="from"></select>
+到着:<select id="to"></select>
+機材:<select id="planeSelect"></select>
+<label><input type="checkbox" id="lcc">LCC</label>
+<button onclick="openRoute()">開設</button>
+</div>
+
+<div class="card">
+<h3>📊 路線一覧</h3>
+<ul id="routeList"></ul>
+<button onclick="nextTurn()">▶ 次ターン</button>
+</div>
+
+<div class="card">
+<h3>📰 ニュースフィード</h3>
+<div id="news"></div>
+</div>
+
+<canvas id="map" width="900" height="450"></canvas>
+
+<script>
+// ===== 世界50空港 =====
+const airports=[
+{c:"HND",lat:35.5,lon:139.7},{c:"NRT",lat:35.7,lon:140.3},{c:"KIX",lat:34.4,lon:135.2},{c:"CTS",lat:42.7,lon:141.6},{c:"FUK",lat:33.5,lon:130.4},
+{c:"PEK",lat:40.0,lon:116.5},{c:"PVG",lat:31.1,lon:121.8},{c:"CAN",lat:23.3,lon:113.2},{c:"SZX",lat:22.6,lon:113.8},{c:"HKG",lat:22.3,lon:113.9},
+{c:"ICN",lat:37.4,lon:126.4},{c:"TPE",lat:25.0,lon:121.2},{c:"SIN",lat:1.3,lon:103.9},{c:"BKK",lat:13.6,lon:100.7},{c:"KUL",lat:2.7,lon:101.7},
+{c:"DXB",lat:25.2,lon:55.3},{c:"DOH",lat:25.2,lon:51.6},{c:"IST",lat:41.2,lon:28.9},{c:"LHR",lat:51.4,lon:-0.4},{c:"CDG",lat:49.0,lon:2.5},
+{c:"FRA",lat:50.0,lon:8.5},{c:"AMS",lat:52.3,lon:4.7},{c:"MAD",lat:40.4,lon:-3.5},{c:"BCN",lat:41.2,lon:2.0},{c:"FCO",lat:41.8,lon:12.2},
+{c:"JFK",lat:40.6,lon:-73.7},{c:"LAX",lat:33.9,lon:-118.4},{c:"ORD",lat:41.9,lon:-87.9},{c:"DFW",lat:32.8,lon:-97.0},{c:"ATL",lat:33.6,lon:-84.4},
+{c:"MIA",lat:25.7,lon:-80.2},{c:"YYZ",lat:43.6,lon:-79.6},{c:"YVR",lat:49.1,lon:-123.1},{c:"GRU",lat:-23.4,lon:-46.4},{c:"EZE",lat:-34.8,lon:-58.5},
+{c:"SCL",lat:-33.3,lon:-70.7},{c:"JNB",lat:-26.1,lon:28.2},{c:"CAI",lat:30.1,lon:31.4},{c:"NBO",lat:-1.3,lon:36.9},{c:"SYD",lat:-33.8,lon:151.2},
+{c:"MEL",lat:-37.6,lon:144.8},{c:"AKL",lat:-36.8,lon:174.7},{c:"DEL",lat:28.5,lon:77.1},{c:"BOM",lat:19.0,lon:72.8},{c:"BLR",lat:13.1,lon:77.6},
+{c:"SEA",lat:47.4,lon:-122.3},{c:"LAS",lat:36.0,lon:-115.1},{c:"PHX",lat:33.4,lon:-112.0},{c:"MEX",lat:19.4,lon:-99.0},{c:"LIM",lat:-12.0,lon:-77.1}
+];
+
+// ===== 機材データ =====
+const planes={
+"E190":{range:4500,seats:100,price:50000000},
+"B737":{range:5600,seats:170,price:100000000},
+"A321":{range:6500,seats:200,price:130000000},
+"A330":{range:13400,seats:250,price:260000000},
+"B777":{range:15000,seats:396,price:320000000},
+"B787":{range:14000,seats:290,price:280000000},
+"A350":{range:15000,seats:325,price:300000000},
+"A380":{range:15200,seats:500,price:450000000},
+"B767":{range:12000,seats:218,price:180000000}
+};
+
+let money=800000000;
+let debt=0;
+let fleet={};
+let routes=[];
+let aiRoutes=[]; // AI航空会社路線
+let news=[];
+
+// ===== 初期化 =====
+airports.forEach(a=>{
+from.add(new Option(a.c,a.c));
+to.add(new Option(a.c,a.c));
+});
+for(let p in planes){
+buyPlane.add(new Option(p+" ($"+planes[p].price/1000000+"M)",p));
+fleet[p]=0;
+}
+refreshFleet();
+
+function dist(a,b){
+let R=6371;
+let dLat=(b.lat-a.lat)*Math.PI/180;
+let dLon=(b.lon-a.lon)*Math.PI/180;
+let x=Math.sin(dLat/2)**2+
+Math.cos(a.lat*Math.PI/180)*
+Math.cos(b.lat*Math.PI/180)*
+Math.sin(dLon/2)**2;
+return 2*R*Math.asin(Math.sqrt(x));
+}
+
+function buyAircraft(){
+let type=buyPlane.value;
+if(money>=planes[type].price){
+money-=planes[type].price;
+fleet[type]++;
+refreshFleet();
+update();
+addNews(`購入: ${type} を購入`);
+}
+}
+
+function refreshFleet(){
+planeSelect.innerHTML="";
+for(let p in fleet){
+if(fleet[p]>0){
+planeSelect.add(new Option(p+" x"+fleet[p],p));
+}
+}
+fleetInfo.innerText="保有: "+JSON.stringify(fleet);
+}
+
+function openRoute(){
+let a=airports.find(x=>x.c==from.value);
+let b=airports.find(x=>x.c==to.value);
+let p=planeSelect.value;
+if(!p)return;
+let d=dist(a,b);
+if(d>planes[p].range){alert("航続距離不足");return;}
+routes.push({a,b,p,lcc:lcc.checked});
+addNews(`路線開設: ${a.c} → ${b.c} (${p})`);
+renderRoutes();
+drawMap();
+}
+
+function addNews(msg){
+news.unshift(msg);
+if(news.length>10) news.pop();
+document.getElementById("news").innerHTML = news.join("<br>");
+}
+
+function nextTurn(){
+simulateAI();
+let weatherFactor=Math.random();
+let weatherMsg="";
+if(weatherFactor<0.1){
+weatherMsg="台風で一部路線が運休！";
+routes.forEach(r=>r.weather=0.5);
+} else if(weatherFactor<0.3){
+weatherMsg="雨の影響で搭乗率減少。";
+routes.forEach(r=>r.weather=0.85);
+} else{
+routes.forEach(r=>r.weather=1);
+}
+if(weatherMsg) addNews(weatherMsg);
+
+routes.forEach(r=>{
+let d=dist(r.a,r.b);
+let load=r.lcc?0.92:0.75+Math.random()*0.15;
+load*=r.weather||1;
+let price=r.lcc?d*0.07:d*0.12;
+let pax=planes[r.p].seats*load;
+let revenue=pax*price;
+let cost=d*6+planes[r.p].seats*1800;
+money+=Math.floor(revenue-cost);
+});
+if(debt>0) money-=debt*0.02;
+update();
+updateRank();
+renderRoutes();
+drawMap();
+}
+
+function simulateAI(){
+if(aiRoutes.length<5){ // 最大5路線
+let a=airports[Math.floor(Math.random()*airports.length)];
+let b=airports[Math.floor(Math.random()*airports.length)];
+while(a.c===b.c) b=airports[Math.floor(Math.random()*airports.length)];
+let plane=Object.keys(planes)[Math.floor(Math.random()*Object.keys(planes).length)];
+let d=dist(a,b);
+if(d>planes[plane].range) return;
+aiRoutes.push({a,b,p:plane});
+addNews(`AI航空会社: ${a.c} → ${b.c} を開設`);
+}
+
+aiRoutes.forEach(r=>{
+let d=dist(r.a,r.b);
+let load=0.7+Math.random()*0.2;
+let price=d*0.1;
+let pax=planes[r.p].seats*load;
+money-=Math.floor(0.5*(pax*price)); // 競合で自分の収益が減る
+});
+}
+
+function update(){
+moneyEl.innerText=Math.floor(money);
+}
+
+function updateRank(){
+let score=money/1000000000+routes.length;
+let r="C";
+if(score>5) r="B";
+if(score>10) r="A";
+if(score>20) r="AAA";
+rank.innerText=r;
+}
+
+function renderRoutes(){
+routeList.innerHTML="";
+routes.forEach(r=>{
+let li=document.createElement("li");
+li.innerText=r.a.c+" → "+r.b.c+" ("+r.p+")";
+routeList.appendChild(li);
+});
+}
+
+function drawMap(){
+let c=map.getContext("2d");
+c.clearRect(0,0,900,450);
+routes.forEach(r=>{
+c.beginPath();
+c.moveTo((r.a.lon+180)*2.5,(90-r.a.lat)*2.5);
+c.lineTo((r.b.lon+180)*2.5,(90-r.b.lat)*2.5);
+c.strokeStyle="cyan";
+c.stroke();
+});
+aiRoutes.forEach(r=>{
+c.beginPath();
+c.moveTo((r.a.lon+180)*2.5,(90-r.a.lat)*2.5);
+c.lineTo((r.b.lon+180)*2.5,(90-r.b.lat)*2.5);
+c.strokeStyle="red";
+c.stroke();
+});
+}
+
+let moneyEl=document.getElementById("money");
+update();
+</script>
+</body>
+</html>
